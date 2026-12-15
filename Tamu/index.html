@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#123C32"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="description" content="Order fresh puddings, fruit bowls and smoothies from TamuBites in Nyeri."><title>TamuBites | Freshness in Every Bite</title>
+<style>
+:root{--g:#123C32;--c:#FFF8EB;--o:#F4A340;--l:#7BAE75;--t:#242B27;--e:#C2410C}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--c);color:var(--t)}
+header{background:var(--g);color:#fff;padding:14px 16px}
+header b{font-size:20px}header small{display:block;opacity:.85}
+nav{display:flex;gap:8px;padding:10px 16px;overflow-x:auto;max-width:720px;margin:auto}
+main{padding:0 16px 110px;max-width:720px;margin:auto}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--g);color:#fff;cursor:pointer;min-height:44px}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--o);outline-offset:2px}
+button.chip{background:#fff;color:var(--t);border:1px solid #d9ccb3;border-radius:999px}
+button.chip.on{background:var(--g);color:#fff;border-color:var(--g)}
+button.go{background:var(--o);color:var(--t);font-weight:700}
+button.ghost{background:#fff;color:var(--g);border:1px solid var(--g)}
+.card{background:#fff;border:1px solid #eadfc9;border-radius:12px;padding:14px;margin:10px 0}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.row>*{min-width:0}
+input,select{font:inherit;width:100%;padding:10px;border:1px solid #c9bda6;border-radius:10px;min-height:44px;background:#fff}
+label{display:block;margin:12px 0 4px;font-size:14px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #d9ccb3;padding:10px 16px}
+.bar>div{max-width:720px;margin:auto}
+.muted{color:#5d655f;font-size:14px}.err{color:var(--e);font-weight:600}
+.pill{display:inline-block;background:var(--l);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px}
+.till{background:var(--g);color:#fff;border-radius:12px;padding:14px;margin:10px 0}
+.till b{font-size:26px;letter-spacing:1px}
+h2{margin:16px 0 4px;font-size:20px}
+</style></head><body>
+<header><b>TamuBites</b><small>Freshness in every bite</small></header>
+<nav id="nav"></nav><main id="v" aria-live="polite"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+// 1) Paste your project values (Supabase > Project Settings > API). The anon key is safe to expose; RLS protects the data.
+const SUPABASE_URL = 'https://jlzowvvaralylequhbui.supabase.co', SUPABASE_ANON_KEY = 'sb_publishable_S64aWGCyOzlgAwrMNhPSuQ_DsGda59Y';
+const STATUSES = ['New','Accepted','Preparing','Ready','Out for delivery','Delivered','Collected','Cancelled'];
+
+if (SUPABASE_URL.includes('YOUR-PROJECT') || SUPABASE_ANON_KEY === 'YOUR-ANON-KEY') { document.querySelector('#v').innerHTML = '<p class="err">Setup required: add your Supabase project URL and anon key in the HTML configuration.</p>'; throw new Error('Supabase configuration missing'); }
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const rpc = async (f, a) => { const {data, error} = await sb.rpc(f, a); if (error) throw error.message; return data; };
+let M, cart = (() => { try { return JSON.parse(localStorage.getItem('tamubites_cart') || '[]'); } catch { return []; } })(), cat = 'All', usePts = false, chan = null;
+const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const js = s => e(JSON.stringify(String(s)));
+const saveCart = () => localStorage.setItem('tamubites_cart', JSON.stringify(cart));
+const kes = n => 'KSh ' + Number(n).toLocaleString();
+const $ = s => document.querySelector(s), V = $('#v');
+const prod = id => M.products.find(p => p.id == id);
+const price = i => prod(i.id).options[i.opt].price;
+const sub = () => cart.reduce((s, i) => s + price(i) * i.qty, 0);
+const count = () => cart.reduce((s, i) => s + i.qty, 0);
+
+function nav(a) { $('#nav').innerHTML = [['menu','Menu'],['mine','My orders & points'],['staff','Staff']].map(([k,l]) => `<button class="chip ${k==a?'on':''}" onclick="go('${k}')">${l}</button>`).join(''); }
+function go(k) { nav(k); ({menu: menuV, mine: mineV, staff: staffV, checkout: checkoutV})[k](); window.scrollTo(0, 0); }
+
+function menuV() {
+  const cats = ['All', ...new Set(M.products.map(p => p.category))];
+  V.innerHTML = `<div class="row" style="flex-wrap:wrap;justify-content:flex-start;margin-top:6px">${cats.map(c => `<button class="chip ${c==cat?'on':''}" onclick="cat=${js(c)};menuV()">${e(c)}</button>`).join('')}</div>` +
+    M.products.filter(p => cat == 'All' || p.category == cat).map(p => `<div class="card"><b>${e(p.name)}</b><div class="muted">${e(p.description)}</div>
+    <div class="row" style="margin-top:10px"><select id="o${p.id}" aria-label="Size for ${e(p.name)}">${p.options.map((o,i) => `<option value="${i}">${e(o.label)} - ${kes(o.price)}</option>`).join('')}</select>
+    <button onclick="add(${js(p.id)})">Add</button></div></div>`).join('') +
+    `<div class="bar"><div><button class="go" style="width:100%" ${count()?'':'disabled'} onclick="go('checkout')">${count() ? `View cart (${count()}) - ${kes(sub())}` : 'Your cart is empty'}</button></div></div>`;
+}
+function add(id) { const opt = +$('#o' + id).value, f = cart.find(i => i.id == id && i.opt == opt); f ? f.qty++ : cart.push({id, opt, qty: 1}); saveCart(); menuV(); }
+function qty(k, d) { cart[k].qty += d; if (cart[k].qty < 1) cart.splice(k, 1); saveCart(); cart.length ? checkoutV() : go('menu'); }
+
+function checkoutV() {
+  V.innerHTML = `<h2>Your order</h2>` + cart.map((i, k) => `<div class="card row"><div><b>${e(prod(i.id).name)}</b><div class="muted">${e(prod(i.id).options[i.opt].label)} - ${kes(price(i)*i.qty)}</div></div>
+    <div class="row"><button class="ghost" aria-label="Fewer" onclick="qty(${k},-1)">-</button><b>${i.qty}</b><button class="ghost" aria-label="More" onclick="qty(${k},1)">+</button></div></div>`).join('') +
+    `<label for="nm">Your name</label><input id="nm" autocomplete="name" maxlength="60" required>
+    <label for="ph">Phone number</label><input id="ph" type="tel" autocomplete="tel" placeholder="0712 345 678" required>
+    <label for="pin">4-digit PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off">
+    <div class="muted">First order: choose a PIN. It protects your points. Only needed again to use points or view your orders.</div>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:24px;min-height:24px" onchange="usePts=this.checked;sum()"> Use my points (1 point = ${kes(M.cfg.redeemValue)}, up to ${M.cfg.maxRedeemPct}% off, from ${M.cfg.minRedeem} points)</label>
+    <label for="ful">Delivery or collection</label><select id="ful" onchange="ful()"><option>Collection</option><option>Delivery</option></select><div id="adr"></div>
+    <div class="till"><div>Pay to M-Pesa Till number</div><b>${e(M.cfg.till)}</b><div>${e(M.cfg.tillName)}</div></div>
+    <label for="tc">M-Pesa confirmation code (after paying)</label><input id="tc" autocapitalize="characters" placeholder="e.g. SJK4X9ABCD">
+    <div class="muted">If you have already paid by M-Pesa Till, enter the confirmation code. Otherwise leave it blank and pay by cash on delivery or collection. Your order is not considered paid until staff verifies the payment.</div>
+    <div id="sum"></div><div id="msg" class="err"></div>
+    <div class="bar"><div><button class="go" style="width:100%" id="pb" onclick="place()">Place order</button></div></div>`;
+  sum();
+}
+function ful() { $('#adr').innerHTML = $('#ful').value == 'Delivery' ? `<label for="ad">Delivery address or landmark</label><input id="ad" autocomplete="street-address">` : ''; sum(); }
+function sum() {
+  const d = $('#ful') && $('#ful').value == 'Delivery' ? M.cfg.deliveryFee : 0;
+  $('#sum').innerHTML = `<div class="card"><div class="row"><span>Subtotal</span><span>${kes(sub())}</span></div>${d ? `<div class="row"><span>Delivery</span><span>${kes(d)}</span></div>` : ''}
+    <div class="row"><b>Total before points</b><b>${kes(sub() + d)}</b></div>${usePts ? '<div class="muted">Your points discount is applied when you place the order.</div>' : ''}</div>`;
+}
+async function place() {
+  $('#msg').textContent = ''; $('#pb').disabled = true; $('#pb').textContent = 'Placing order...';
+  try {
+    const key = localStorage.getItem('tamubites_checkout_key') || (crypto.randomUUID ? crypto.randomUUID() : 'tb-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+    localStorage.setItem('tamubites_checkout_key', key);
+    const r = await rpc('place_order', {p: {name: $('#nm').value, phone: $('#ph').value, pin: $('#pin').value, fulfilment: $('#ful').value,
+      address: $('#ad') ? $('#ad').value : '', items: cart, use_points: usePts, till_code: $('#tc').value, idempotency_key: key}});
+    if (r && r.error) throw r.error;
+    cart = []; saveCart(); localStorage.removeItem('tamubites_checkout_key'); usePts = false; nav('');
+    V.innerHTML = `<h2>Order ${e(r.order_no)} received</h2><div class="card">Total: <b>${kes(r.total)}</b>${r.discount ? ` (points saved you ${kes(r.discount)})` : ''}.<p>Payment status: <b>${e(r.payment_status || ($('#tc').value ? 'Awaiting verification' : 'Awaiting payment'))}</b></p>
+      <p><b>Next step:</b> tap below to open WhatsApp, then press Send to share your order with us. Opening WhatsApp does not send the message automatically.</p>
+      <a href="https://wa.me/${e(M.cfg.wa)}?text=${encodeURIComponent(r.whatsapp_text)}" target="_blank" rel="noopener"><button class="go" style="width:100%">Send order on WhatsApp</button></a></div>
+      <button class="ghost" onclick="go('menu')">Back to menu</button>`;
+  } catch (x) { $('#msg').textContent = x; $('#pb').disabled = false; $('#pb').textContent = 'Place order'; }
+}
+
+function mineV() {
+  V.innerHTML = `<h2>My orders & points</h2><label for="mp">Phone number</label><input id="mp" type="tel" placeholder="0712 345 678">
+    <label for="mn">PIN</label><input id="mn" type="password" inputmode="numeric" maxlength="4" autocomplete="off"><p><button onclick="lookup()">Show my orders</button></p><div id="mr"></div>`;
+}
+async function lookup() {
+  try {
+    const r = await rpc('lookup_customer', {p_phone: $('#mp').value, p_pin: $('#mn').value});
+    if (r && r.error) throw r.error;
+    $('#mr').innerHTML = `<div class="card">Points balance: <span class="pill">${r.points}</span><div class="muted">Points are earned only after payment has been verified and your order has been delivered or collected.</div></div>` +
+      (r.orders.map(o => `<div class="card"><div class="row"><b>${e(o.order_no)}</b><span class="pill">${e(o.status)}</span></div><div class="muted">${new Date(o.created_at).toLocaleString()}</div>${e(o.items)}<div><b>${kes(o.total)}</b> · Payment: ${e(o.payment_status || 'Check with staff')}</div></div>`).join('') || '<p class="muted">No orders yet.</p>');
+  } catch (x) { $('#mr').innerHTML = `<p class="err">${e(x)}</p>`; }
+}
+
+async function staffV() {
+  const {data: {session}} = await sb.auth.getSession();
+  if (!session) {
+    V.innerHTML = `<h2>Staff sign in</h2><label for="se">Email</label><input id="se" type="email" autocomplete="username"><label for="sp">Password</label><input id="sp" type="password" autocomplete="current-password">
+      <p><button onclick="login()">Sign in</button></p><div id="ol" class="err"></div>`; return;
+  }
+  V.innerHTML = `<div class="row"><h2>Orders</h2><span><button class="ghost" onclick="loadOrders()">Refresh</button> <button class="ghost" onclick="logout()">Sign out</button></span></div><div id="ol"></div>`;
+  await loadOrders();
+  if (!chan) chan = sb.channel('orders').on('postgres_changes', {event: '*', schema: 'public', table: 'orders'}, () => { if ($('#ol') && document.title) { document.title = 'New activity - TamuBites'; loadOrders(); } }).subscribe();
+}
+async function login() {
+  const {error} = await sb.auth.signInWithPassword({email: $('#se').value, password: $('#sp').value});
+  error ? $('#ol').textContent = error.message : staffV();
+}
+async function logout() { await sb.auth.signOut(); if (chan) { sb.removeChannel(chan); chan = null; } staffV(); }
+async function loadOrders() {
+  const {data, error} = await sb.from('orders').select('*').order('created_at', {ascending: false}).limit(60);
+  if (error) { $('#ol').innerHTML = `<p class="err">${e(error.message)}</p>`; return; }
+  document.title = 'TamuBites';
+  $('#ol').innerHTML = data.length ? data.map(o => `<div class="card"><div class="row"><b>${e(o.order_no)}</b><span class="muted">${new Date(o.created_at).toLocaleString()}</span></div>
+    <div>${e(o.items)}</div><div class="muted">${e(o.name)} - <a href="tel:+${e(o.phone)}">${e(o.phone)}</a> - ${e(o.fulfilment)}${o.address ? ': ' + e(o.address) : ''}</div>
+    <div><b>${kes(o.total)}</b><div>Payment: <span class="pill">${e(o.payment_status || 'Awaiting payment')}</span></div>${o.till_code ? `<div class="muted">Submitted M-Pesa code: <b>${e(o.till_code)}</b></div>` : '<div class="muted">No M-Pesa code submitted.</div>'}</div>
+    ${o.payment_status === 'Awaiting verification' ? `<button class="go" onclick="verifyMpesa(${js(o.order_no)},${js(o.till_code)},${Number(o.total)})">Verify M-Pesa payment</button>` : ''}
+    ${(o.payment_status === 'Paid' && !['Delivered','Collected','Cancelled'].includes(o.status)) ? `<button class="ghost" onclick="refundOrder(${js(o.order_no)})">Record completed refund</button>` : ''}
+    ${(!o.till_code && (!o.payment_status || o.payment_status === 'Awaiting payment')) ? `<button class="ghost" onclick="markCash(${js(o.order_no)},${Number(o.total)})">Confirm cash received</button>` : ''}
+    <label>Order status</label><select aria-label="Status for ${e(o.order_no)}" ${['Cancelled','Delivered','Collected'].includes(o.status) ? 'disabled' : ''} onchange="setS(${js(o.order_no)},this.value)">${STATUSES.map(s => `<option ${s == o.status ? 'selected' : ''}>${s}</option>`).join('')}</select></div>`).join('') : '<p class="muted">No orders yet.</p>';
+}
+async function verifyMpesa(no, code, amount) {
+  if (!confirm(`Confirm that M-Pesa transaction ${code} appears in your official M-Pesa statement and the received amount is exactly KSh ${amount}?`)) return;
+  try { await rpc('staff_verify_mpesa', {p_order_no: no, p_code: code, p_amount: amount}); alert('Payment verified.'); await loadOrders(); }
+  catch (x) { alert(x); }
+}
+async function markCash(no, amount) {
+  if (!confirm(`Confirm that you physically received KSh ${amount} for ${no}?`)) return;
+  try { await rpc('staff_mark_cash_paid', {p_order_no: no, p_amount: amount}); alert('Cash payment recorded.'); await loadOrders(); }
+  catch (x) { alert(x); }
+}
+async function refundOrder(no) {
+  const reference = prompt('Only continue after the customer has actually received the refund. Enter the refund reference (or cash receipt note):');
+  if (reference === null) return;
+  if (!confirm(`Confirm the full refund for ${no} has already been completed?`)) return;
+  try { await rpc('staff_mark_refunded', {p_order_no: no, p_reference: reference}); alert('Refund recorded. You can now cancel the order if appropriate.'); await loadOrders(); }
+  catch (x) { alert(x); }
+}
+async function setS(no, s) { try { await rpc('staff_set_status', {p_order_no: no, p_status: s}); } catch (x) { alert(x); } await loadOrders(); }
+
+if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(err => console.warn('PWA service worker registration failed:', err))); }
+
+rpc('get_menu').then(m => {
+  M = m; localStorage.setItem('tamubites_cached_menu', JSON.stringify(m));
+  cart = cart.filter(i => M.products.some(p => p.id == i.id && p.options[i.opt]));
+  saveCart(); go('menu');
+}).catch(x => {
+  try {
+    M = JSON.parse(localStorage.getItem('tamubites_cached_menu') || 'null');
+    if (!M || !Array.isArray(M.products)) throw new Error('No saved menu');
+    cart = cart.filter(i => M.products.some(p => p.id == i.id && p.options[i.opt]));
+    saveCart(); go('menu');
+    V.insertAdjacentHTML('afterbegin', '<p class="err">You are offline. This saved menu is for browsing only; placing orders and checking status require an internet connection.</p>');
+  } catch { V.innerHTML = `<p class="err">Could not load the menu: ${e(x)}. Please reconnect and refresh.</p>`; }
+});
+</script></body></html>
