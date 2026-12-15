@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><base target="_top"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>TamuBites</title>
+<style>
+:root{--g:#123C32;--c:#FFF8EB;--o:#F4A340;--l:#7BAE75;--t:#242B27;--e:#C2410C}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--c);color:var(--t)}
+header{background:var(--g);color:#fff;padding:14px 16px}
+header b{font-size:20px}header small{display:block;opacity:.85}
+nav{display:flex;gap:8px;padding:10px 16px;overflow-x:auto;max-width:720px;margin:auto}
+main{padding:0 16px 110px;max-width:720px;margin:auto}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--g);color:#fff;cursor:pointer;min-height:44px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--o);outline-offset:2px}
+button.chip{background:#fff;color:var(--t);border:1px solid #d9ccb3;border-radius:999px}
+button.chip.on{background:var(--g);color:#fff;border-color:var(--g)}
+button.go{background:var(--o);color:var(--t);font-weight:700}
+button.ghost{background:#fff;color:var(--g);border:1px solid var(--g)}
+.card{background:#fff;border:1px solid #eadfc9;border-radius:12px;padding:14px;margin:10px 0}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.row>*{min-width:0}
+input,select{font:inherit;width:100%;padding:10px;border:1px solid #c9bda6;border-radius:10px;min-height:44px;background:#fff}
+label{display:block;margin:12px 0 4px;font-size:14px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #d9ccb3;padding:10px 16px}
+.bar>div{max-width:720px;margin:auto}
+.muted{color:#5d655f;font-size:14px}.err{color:var(--e);font-weight:600}
+.pill{display:inline-block;background:var(--l);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px}
+.till{background:var(--g);color:#fff;border-radius:12px;padding:14px;margin:10px 0}
+.till b{font-size:26px;letter-spacing:1px}
+h2{margin:16px 0 4px;font-size:20px}
+</style></head><body>
+<header><b>TamuBites</b><small>Freshness in every bite</small></header>
+<nav id="nav"></nav><main id="v" aria-live="polite"></main>
+<script>
+let M, cart = [], cat = 'All', pts = 0, usePts = false;
+const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const kes = n => 'KSh ' + Number(n).toLocaleString();
+const $ = s => document.querySelector(s);
+const api = (f, ...a) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(x => no(x.message || String(x)))[f](...a));
+const V = $('#v');
+const prod = id => M.products.find(p => p.id == id);
+const price = i => prod(i.id).options[i.opt].price;
+const sub = () => cart.reduce((s, i) => s + price(i) * i.qty, 0);
+const count = () => cart.reduce((s, i) => s + i.qty, 0);
+
+function nav(active) {
+  $('#nav').innerHTML = [['menu','Menu'],['mine','My orders & points'],['staff','Staff']]
+    .map(([k,l]) => `<button class="chip ${k==active?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+}
+function go(k) { nav(k); ({menu: menuV, mine: mineV, staff: staffV, checkout: checkoutV})[k](); window.scrollTo(0, 0); }
+
+function menuV() {
+  const cats = ['All', ...new Set(M.products.map(p => p.category))];
+  V.innerHTML = `<div class="row" style="flex-wrap:wrap;justify-content:flex-start;margin-top:6px">${cats.map(c =>
+    `<button class="chip ${c==cat?'on':''}" onclick="cat='${e(c)}';menuV()">${e(c)}</button>`).join('')}</div>` +
+    M.products.filter(p => cat == 'All' || p.category == cat).map(p => `
+    <div class="card"><b>${e(p.name)}</b><div class="muted">${e(p.description)}</div>
+    <div class="row" style="margin-top:10px">
+      <select id="o${e(p.id)}" aria-label="Size for ${e(p.name)}">${p.options.map((o,i) => `<option value="${i}">${e(o.label)} - ${kes(o.price)}</option>`).join('')}</select>
+      <button onclick="add('${e(p.id)}')">Add</button></div></div>`).join('') +
+    `<div class="bar"><div><button class="go" style="width:100%" ${count()?'':'disabled'} onclick="go('checkout')">${count() ? `View cart (${count()}) - ${kes(sub())}` : 'Your cart is empty'}</button></div></div>`;
+}
+function add(id) {
+  const opt = +$('#o' + id).value, f = cart.find(i => i.id == id && i.opt == opt);
+  f ? f.qty++ : cart.push({id, opt, qty: 1}); menuV();
+}
+function qty(k, d) { cart[k].qty += d; if (cart[k].qty < 1) cart.splice(k, 1); cart.length ? checkoutV() : go('menu'); }
+
+function totals() {
+  const s = sub(), f = $('#ful') ? $('#ful').value : 'Collection', d = f == 'Delivery' ? M.cfg.deliveryFee : 0;
+  let used = 0;
+  if (usePts) { used = Math.min(pts, Math.floor(s * M.cfg.maxRedeemPct / 100 / M.cfg.redeemValue)); if (used < M.cfg.minRedeem) used = 0; }
+  return {s, d, used, disc: used * M.cfg.redeemValue, total: s + d - used * M.cfg.redeemValue};
+}
+function checkoutV() {
+  const t = totals();
+  V.innerHTML = `<h2>Your order</h2>` + cart.map((i, k) => `<div class="card row"><div><b>${e(prod(i.id).name)}</b><div class="muted">${e(prod(i.id).options[i.opt].label)} - ${kes(price(i)*i.qty)}</div></div>
+    <div class="row"><button class="ghost" aria-label="Fewer" onclick="qty(${k},-1)">-</button><b>${i.qty}</b><button class="ghost" aria-label="More" onclick="qty(${k},1)">+</button></div></div>`).join('') +
+    `<label for="nm">Your name</label><input id="nm" autocomplete="name">
+    <label for="ph">Phone number</label><input id="ph" type="tel" autocomplete="tel" placeholder="0712 345 678" onblur="loadPts()">
+    <div id="pbox"></div>
+    <label for="ful">Delivery or collection</label><select id="ful" onchange="checkoutV2()"><option>Collection</option><option>Delivery</option></select>
+    <div id="adr"></div>
+    <div class="till"><div>Pay to M-Pesa Till number</div><b>${e(M.cfg.till)}</b><div>${e(M.cfg.tillName)}</div></div>
+    <label for="tc">M-Pesa confirmation code (after paying)</label><input id="tc" autocapitalize="characters" placeholder="e.g. SJK4X9ABCD">
+    <div class="muted">No code yet? Leave blank to pay on ${'delivery or collection'}.</div>
+    <div id="sum"></div><div id="msg" class="err"></div>
+    <div class="bar"><div><button class="go" style="width:100%" id="pb" onclick="place()">Place order</button></div></div>`;
+  sum();
+}
+function checkoutV2() { $('#adr').innerHTML = $('#ful').value == 'Delivery' ? `<label for="ad">Delivery address or landmark</label><input id="ad" autocomplete="street-address">` : ''; sum(); }
+function sum() {
+  const t = totals();
+  $('#sum').innerHTML = `<div class="card"><div class="row"><span>Subtotal</span><span>${kes(t.s)}</span></div>
+    ${t.d ? `<div class="row"><span>Delivery</span><span>${kes(t.d)}</span></div>` : ''}
+    ${t.used ? `<div class="row"><span>Points (${t.used})</span><span>- ${kes(t.disc)}</span></div>` : ''}
+    <div class="row"><b>Total to pay</b><b>${kes(t.total)}</b></div></div>`;
+}
+async function loadPts() {
+  try {
+    pts = await api('getPoints', $('#ph').value);
+    const ok = pts >= M.cfg.minRedeem;
+    $('#pbox').innerHTML = `<div class="card">You have <span class="pill">${pts} points</span> ` + (ok
+      ? `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:24px;min-height:24px" ${usePts?'checked':''} onchange="usePts=this.checked;sum()"> Use points for a discount (1 point = ${kes(M.cfg.redeemValue)}, up to ${M.cfg.maxRedeemPct}% of the order)</label>`
+      : `<div class="muted">Redeem from ${M.cfg.minRedeem} points.</div>`) + `</div>`;
+  } catch (x) { $('#pbox').innerHTML = ''; }
+  sum();
+}
+async function place() {
+  $('#msg').textContent = ''; $('#pb').disabled = true; $('#pb').textContent = 'Placing order...';
+  try {
+    const r = await api('placeOrder', {name: $('#nm').value, phone: $('#ph').value, fulfilment: $('#ful').value, address: $('#ad') ? $('#ad').value : '',
+      items: cart, usePoints: usePts, tillCode: $('#tc').value});
+    cart = []; usePts = false; nav('');
+    V.innerHTML = `<h2>Order ${e(r.orderId)} received</h2><div class="card">Total ${kes(r.total)}. We have saved your order.
+      <p><b>Last step:</b> tap below to send it to us on WhatsApp so we see it right away.</p>
+      <a href="${r.wa}" target="_blank" rel="noopener"><button class="go" style="width:100%">Send order on WhatsApp</button></a></div>
+      <button class="ghost" onclick="go('menu')">Back to menu</button>`;
+  } catch (x) { $('#msg').textContent = x; $('#pb').disabled = false; $('#pb').textContent = 'Place order'; }
+}
+
+function mineV() {
+  V.innerHTML = `<h2>My orders & points</h2><label for="mp">Phone number used to order</label><input id="mp" type="tel" placeholder="0712 345 678">
+    <p><button onclick="lookup()">Show my orders</button></p><div id="mr"></div>`;
+}
+async function lookup() {
+  try {
+    const r = await api('lookup', $('#mp').value);
+    $('#mr').innerHTML = `<div class="card">Points balance: <span class="pill">${r.points}</span><div class="muted">Earn points on every delivered or collected order.</div></div>` +
+      (r.orders.map(o => `<div class="card"><div class="row"><b>${e(o.orderId)}</b><span class="pill">${e(o.status)}</span></div><div class="muted">${e(o.time)}</div>${e(o.items)}<div><b>${kes(o.total)}</b></div></div>`).join('') || '<p class="muted">No orders yet for this number.</p>');
+  } catch (x) { $('#mr').innerHTML = `<p class="err">${e(x)}</p>`; }
+}
+
+let code = '';
+function staffV() {
+  V.innerHTML = `<h2>Staff</h2><label for="ac">Passcode</label><input id="ac" type="password" value="${e(code)}"><p><button onclick="code=$('#ac').value;loadOrders()">Open orders</button></p><div id="ol"></div>`;
+  if (code) loadOrders();
+}
+async function loadOrders() {
+  try {
+    const r = await api('adminOrders', code);
+    $('#ol').innerHTML = `<button class="ghost" onclick="loadOrders()">Refresh</button>` + r.orders.map(o => `<div class="card">
+      <div class="row"><b>${e(o.orderId)}</b><span class="muted">${e(o.time)}</span></div>
+      <div>${e(o.items)}</div><div class="muted">${e(o.name)} - <a href="tel:+${e(o.phone)}">${e(o.phone)}</a> - ${e(o.fulfilment)}${o.address ? ': ' + e(o.address) : ''}</div>
+      <div><b>${kes(o.total)}</b> ${o.tillCode ? 'Till code: <b>' + e(o.tillCode) + '</b> (verify in M-Pesa)' : '<span class="muted">Pay on delivery/collection</span>'}</div>
+      <select aria-label="Status for ${e(o.orderId)}" onchange="setS('${e(o.orderId)}',this.value)">${r.statuses.map(s => `<option ${s==o.status?'selected':''}>${s}</option>`).join('')}</select></div>`).join('');
+  } catch (x) { $('#ol').innerHTML = `<p class="err">${e(x)}</p>`; code = ''; }
+}
+async function setS(id, s) { try { await api('setStatus', code, id, s); } catch (x) { alert(x); } loadOrders(); }
+
+api('getMenu').then(m => { M = m; go('menu'); }).catch(x => V.innerHTML = `<p class="err">Could not load the menu: ${e(x)}</p>`);
+</script></body></html>
